@@ -1,11 +1,11 @@
-// A small plane flies into a mountainside and explodes. 5 seconds, 1080p.
+// A twin-jet airliner (a 737-800 shape) flies into a mountainside and explodes. 5 seconds, 1080p.
 //
 // Every frame is a pure function of time: window.renderFrame(t) poses the whole
 // scene for time t (seconds), draws it, and returns the image. The render script
 // steps through time (several sub-frames per frame, for motion blur), so every
 // render comes out the same. Open the page in a browser to watch it loop live.
 //
-// Units are metres. The mountain is about 450 m tall; the plane is about 8 m long.
+// Units are metres. The mountain is about 450 m tall; the airliner is 39.5 m long.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -14,6 +14,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildAirliner } from './airliner.js';
 
 const params = new URLSearchParams(location.search);
 const WIDTH = 1920;
@@ -119,9 +120,13 @@ const flightDir = new THREE.Vector3(-impact.x, 0, -impact.z).normalize()
   .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.35);
 flightDir.y = -0.06;
 flightDir.normalize();
-const SPEED = 92; // m/s
+const SPEED = 118; // m/s, about 230 knots
 const start = impact.clone().addScaledVector(flightDir, -SPEED * IMPACT_T);
 const planePosition = (t) => start.clone().addScaledVector(flightDir, SPEED * Math.min(t, IMPACT_T));
+for (let t = 0; t < IMPACT_T - 0.25; t += 0.05) {
+  const p = planePosition(t);
+  if (p.y - terrainHeight(p.x, p.z) < 12) console.warn(`flight path is ${(p.y - terrainHeight(p.x, p.z)).toFixed(1)} m above ground at t=${t.toFixed(2)}`);
+}
 
 // ---------------------------------------------------------------- sky, sun, environment
 const sunDir = new THREE.Vector3(-flightDir.x, 0, -flightDir.z).normalize()
@@ -156,10 +161,10 @@ scene.fog = new THREE.FogExp2(new THREE.Color(0.5, 0.6, 0.76), 0.0005);
 
 const sun = new THREE.DirectionalLight(0xfff0dc, 4.2);
 sun.position.copy(impact).addScaledVector(sunDir, 900);
-sun.target.position.copy(impact).addScaledVector(flightDir, -80);
+sun.target.position.copy(impact).addScaledVector(flightDir, -200);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -320, right: 320, top: 320, bottom: -320, near: 200, far: 1800 });
+Object.assign(sun.shadow.camera, { left: -460, right: 460, top: 460, bottom: -460, near: 100, far: 2000 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
@@ -298,135 +303,8 @@ const NEAR_HALF = 480;
 const plane = new THREE.Group();
 const planeBody = new THREE.Group(); // banking and pitch happen inside
 plane.add(planeBody);
-let propDisc, spinner;
-{
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xf4f4f2, roughness: 0.28, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 });
-  const red = new THREE.MeshPhysicalMaterial({ color: 0xa3121c, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const navy = new THREE.MeshPhysicalMaterial({ color: 0x14213d, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1118, roughness: 0.04, metalness: 0.2, clearcoat: 1 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0x8a8d90, roughness: 0.35, metalness: 1 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.85 });
-  const add = (geo, mat, parent = planeBody) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-
-  // Fuselage: a lathe along +Z (the nose), radius profile from tail to nose.
-  const profile = [
-    [0.04, -4.3], [0.18, -4.1], [0.32, -3.2], [0.5, -1.8], [0.62, -0.6], [0.66, 0.4],
-    [0.64, 1.4], [0.56, 2.3], [0.46, 2.95], [0.36, 3.25],
-  ];
-  const lathe = (pts, mat) => {
-    const g = new THREE.LatheGeometry(pts.map(([r, z]) => new THREE.Vector2(r, z)), 40);
-    g.rotateX(Math.PI / 2); // lathe axis Y -> Z
-    g.scale(1, 1.12, 1);   // a little taller than wide
-    return add(g, mat);
-  };
-  lathe(profile, paint);
-  lathe([[0.37, 3.2], [0.38, 3.35], [0.33, 3.6], [0.0, 3.62]], red); // cowl
-  // Cheat line along the side.
-  {
-    const g = new THREE.LatheGeometry([[0.665, -2.0], [0.675, -0.6], [0.678, 0.4], [0.66, 1.4], [0.58, 2.3], [0.48, 2.95]].map(([r, z]) => new THREE.Vector2(r, z)), 40, 0, Math.PI * 2);
-    g.rotateX(Math.PI / 2);
-    g.scale(1, 0.14, 1);
-    const stripe = add(g, red);
-    stripe.position.y = -0.05;
-  }
-  // Canopy.
-  {
-    const g = new THREE.SphereGeometry(0.62, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
-    g.scale(0.92, 0.55, 2.0);
-    const c = add(g, glass);
-    c.position.set(0, 0.42, 0.75);
-  }
-  // Wing with rounded edges: an extruded planform, then thinned to an airfoil-ish slab.
-  const slab = (span, rootChord, tipChord, sweep, thick, mat) => {
-    const shape = new THREE.Shape();
-    shape.moveTo(0, rootChord / 2);
-    shape.lineTo(span, tipChord / 2 - sweep);
-    shape.quadraticCurveTo(span + 0.25, 0 - sweep, span, -tipChord / 2 - sweep);
-    shape.lineTo(0, -rootChord / 2);
-    shape.lineTo(0, rootChord / 2);
-    const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: true, bevelThickness: thick * 0.5, bevelSize: thick * 0.6, bevelSegments: 4, curveSegments: 8 });
-    g.translate(0, 0, -thick / 2);
-    g.rotateX(Math.PI / 2); // planform in XZ, thickness along Y
-    const right = add(g, mat);
-    const left = add(g.clone().scale(-1, 1, 1), mat);
-    return [right, left];
-  };
-  for (const w of slab(5.4, 1.65, 1.1, 0.12, 0.09, paint)) { w.position.set(0, 0.62, 0.55); w.rotation.z = 0; }
-  // Dihedral.
-  planeBody.children.at(-2).rotation.z = 0.035;
-  planeBody.children.at(-1).rotation.z = -0.035;
-  for (const w of slab(0.7, 1.12, 1.05, 0.1, 0.1, red)) w.position.set(0, 0.62, 0.55);
-  planeBody.children.at(-2).position.x = 4.75;
-  planeBody.children.at(-1).position.x = -4.75;
-  planeBody.children.at(-2).position.y = 0.62 + 4.75 * 0.035;
-  planeBody.children.at(-1).position.y = 0.62 + 4.75 * 0.035;
-  // Tailplane and fin.
-  for (const w of slab(1.9, 0.95, 0.6, 0.25, 0.06, paint)) w.position.set(0, 0.12, -3.65);
-  {
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.7, 0);
-    shape.lineTo(0.55, 0);
-    shape.lineTo(-0.15, 1.55);
-    shape.lineTo(-0.65, 1.55);
-    shape.lineTo(-0.7, 0);
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.04, bevelSegments: 3 });
-    g.translate(0, 0, -0.035);
-    g.rotateY(-Math.PI / 2);
-    const fin = add(g, navy);
-    fin.position.set(0, 0.25, -3.6);
-  }
-  // Wing struts, landing gear.
-  for (const sx of [-1, 1]) {
-    const strut = add(new THREE.CylinderGeometry(0.035, 0.035, 2.75, 8), paint);
-    strut.position.set(sx * 1.45, -0.05, 0.55);
-    strut.rotation.z = sx * 1.2;
-    const leg = add(new THREE.CylinderGeometry(0.04, 0.05, 1.1, 8), metal);
-    leg.position.set(sx * 0.75, -0.95, 0.25);
-    leg.rotation.z = sx * 0.5;
-    const wheel = add(new THREE.TorusGeometry(0.2, 0.09, 10, 20), rubber);
-    wheel.position.set(sx * 1.0, -1.4, 0.25);
-    wheel.rotation.y = Math.PI / 2;
-    const fairing = add(new THREE.SphereGeometry(0.26, 16, 10), paint);
-    fairing.scale.set(0.6, 0.8, 1.6);
-    fairing.position.set(sx * 1.0, -1.38, 0.25);
-  }
-  {
-    const leg = add(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 8), metal);
-    leg.position.set(0, -0.85, 2.7);
-    const wheel = add(new THREE.TorusGeometry(0.16, 0.07, 10, 20), rubber);
-    wheel.position.set(0, -1.3, 2.7);
-    wheel.rotation.y = Math.PI / 2;
-  }
-  // Spinner and the blur of the turning propeller.
-  spinner = add(new THREE.ConeGeometry(0.2, 0.5, 24).rotateX(Math.PI / 2), red);
-  spinner.position.set(0, 0, 3.82);
-  {
-    const c = document.createElement('canvas');
-    c.width = c.height = 256;
-    const g = c.getContext('2d');
-    const grd = g.createRadialGradient(128, 128, 10, 128, 128, 128);
-    grd.addColorStop(0, 'rgba(20,20,20,0.0)');
-    grd.addColorStop(0.15, 'rgba(25,25,25,0.35)');
-    grd.addColorStop(0.85, 'rgba(25,25,25,0.22)');
-    grd.addColorStop(0.9, 'rgba(230,200,40,0.35)');
-    grd.addColorStop(0.96, 'rgba(25,25,25,0.15)');
-    grd.addColorStop(1, 'rgba(25,25,25,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 256, 256);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    propDisc = add(new THREE.CircleGeometry(1.0, 48), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-    propDisc.position.set(0, 0, 3.7);
-    propDisc.castShadow = false;
-  }
-  // Livery: tail number panel on the fin is the navy fin itself; add wing-root red band.
-}
+const airliner = buildAirliner();
+planeBody.add(airliner.group);
 scene.add(plane);
 
 // ---------------------------------------------------------------- explosion: GPU particles
@@ -497,7 +375,7 @@ void main() {
   // Fake sphere normal in view space, roughened by the noise.
   vec3 nrm = normalize(vec3(q * 0.9 + (vec2(n, n2) - 0.5) * 1.2, sqrt(max(0.0, 1.0 - d * d)) + 0.25));
   float lambert = clamp(dot(nrm, uSunView) * 0.6 + 0.4, 0.0, 1.0);
-  float glowW = uGlow / (1.0 + 0.0025 * dot(vWorld - uGlowPos, vWorld - uGlowPos));
+  float glowW = uGlow / (1.0 + 0.0006 * dot(vWorld - uGlowPos, vWorld - uGlowPos));
   vec3 glow = vec3(1.0, 0.42, 0.12) * glowW * clamp(0.5 - nrm.y * 0.5 + 0.3, 0.0, 1.0);
 
   vec3 rgb; float alpha;
@@ -578,26 +456,26 @@ const outward = (bias, spread) => {
   if (v.dot(slopeN) < 0.1) v.addScaledVector(slopeN, 0.1 - v.dot(slopeN) + 0.2);
   return v.normalize();
 };
-const center = impact.clone().addScaledVector(slopeN, 4);
+const center = impact.clone().addScaledVector(slopeN, 9);
 
 const fire = [];
-for (let i = 0; i < 260; i++) {
+for (let i = 0; i < 380; i++) {
   const dir = outward(1.0, 1.0);
   fire.push({
-    start: center.clone().addScaledVector(randDir(), range(0, 2)),
-    vel: dir.multiplyScalar(range(14, 42)),
+    start: center.clone().addScaledVector(randDir(), range(0, 8)),
+    vel: dir.multiplyScalar(range(25, 80)),
     birth: IMPACT_T + range(0, 0.32) ** 1.5,
     life: range(0.9, 1.9),
-    size: range(12, 26),
+    size: range(26, 55),
     drag: range(2.2, 3.4),
-    buoy: range(5, 11),
-    growth: range(2.2, 3.5),
+    buoy: range(8, 16),
+    growth: range(2.0, 3.2),
   });
 }
 // Fires left burning on the slope.
-for (let i = 0; i < 160; i++) {
-  const r = range(0, 26) * Math.sqrt(rand()), a = range(0, 6.283);
-  const off = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r).addScaledVector(slopeAlong, range(0, 14));
+for (let i = 0; i < 260; i++) {
+  const r = range(0, 60) * Math.sqrt(rand()), a = range(0, 6.283);
+  const off = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r).addScaledVector(slopeAlong, range(0, 35));
   const p = impact.clone().add(off);
   p.y = terrainHeight(p.x, p.z) + range(2.5, 4.5);
   fire.push({
@@ -605,7 +483,7 @@ for (let i = 0; i < 160; i++) {
     vel: new THREE.Vector3(range(-1, 1), range(3, 7), range(-1, 1)),
     birth: IMPACT_T + range(0.35, 1.6),
     life: range(0.45, 0.85),
-    size: range(6, 13),
+    size: range(9, 20),
     drag: 1.2,
     buoy: range(4, 8),
     growth: 3,
@@ -613,14 +491,14 @@ for (let i = 0; i < 160; i++) {
 }
 
 const smoke = [];
-for (let i = 0; i < 380; i++) {
+for (let i = 0; i < 460; i++) {
   const dir = outward(1.0, 1.1);
   smoke.push({
-    start: center.clone().addScaledVector(slopeN, 6).addScaledVector(dir, range(2, 14)),
-    vel: dir.multiplyScalar(range(10, 34)),
+    start: center.clone().addScaledVector(slopeN, 10).addScaledVector(dir, range(4, 30)),
+    vel: dir.multiplyScalar(range(18, 60)),
     birth: IMPACT_T + 0.18 + range(0, 1.3) ** 1.3,
     life: range(2.6, 4.2),
-    size: range(16, 30),
+    size: range(34, 64),
     drag: range(1.4, 2.2),
     buoy: range(6, 12),
     growth: range(0.9, 1.6),
@@ -628,13 +506,13 @@ for (let i = 0; i < 380; i++) {
 }
 // Rising column fed by the ground fires.
 for (let i = 0; i < 160; i++) {
-  const p = impact.clone().addScaledVector(slopeN, 9).addScaledVector(slopeAlong, range(0, 14)).add(new THREE.Vector3(range(-12, 12), range(2, 6), range(-12, 12)));
+  const p = impact.clone().addScaledVector(slopeN, 16).addScaledVector(slopeAlong, range(0, 35)).add(new THREE.Vector3(range(-30, 30), range(4, 12), range(-30, 30)));
   smoke.push({
     start: p,
-    vel: new THREE.Vector3(range(-2, 2), range(12, 22), range(-2, 2)),
+    vel: new THREE.Vector3(range(-3, 3), range(18, 32), range(-3, 3)),
     birth: IMPACT_T + range(0.6, 1.6),
     life: range(2, 3),
-    size: range(10, 18),
+    size: range(22, 40),
     drag: 0.8,
     buoy: range(2, 4),
     growth: range(1, 1.6),
@@ -646,11 +524,11 @@ for (let i = 0; i < 90; i++) {
   const a = range(0, 6.283);
   const tangent = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).projectOnPlane(slopeN).normalize();
   dust.push({
-    start: impact.clone().addScaledVector(slopeN, range(4, 7)),
-    vel: tangent.multiplyScalar(range(15, 38)).addScaledVector(slopeN, range(2, 8)),
+    start: impact.clone().addScaledVector(slopeN, range(7, 12)),
+    vel: tangent.multiplyScalar(range(30, 75)).addScaledVector(slopeN, range(4, 14)),
     birth: IMPACT_T + range(0, 0.25),
     life: range(2.2, 3.4),
-    size: range(10, 22),
+    size: range(22, 45),
     drag: range(2.4, 3.4),
     buoy: range(0.5, 2),
     growth: range(1.2, 2),
@@ -666,9 +544,9 @@ const debris = [];
   const red = new THREE.MeshPhysicalMaterial({ color: 0x8d1018, roughness: 0.35, clearcoat: 1, side: THREE.DoubleSide });
   const scorched = new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.8, metalness: 0.3, side: THREE.DoubleSide });
   const mats = [paint, paint, scorched, red, scorched];
-  for (let i = 0; i < 90; i++) {
-    const big = i < 14;
-    const sz = big ? range(0.8, 2.2) : range(0.12, 0.6);
+  for (let i = 0; i < 160; i++) {
+    const big = i < 22;
+    const sz = big ? range(2.5, 7) : range(0.3, 1.8);
     const geo = new THREE.BoxGeometry(sz, sz * range(0.04, 0.15), sz * range(0.4, 1));
     const pos = geo.attributes.position;
     for (let j = 0; j < pos.count; j++) pos.setXYZ(j, pos.getX(j) * range(0.8, 1.2), pos.getY(j), pos.getZ(j) * range(0.7, 1.3));
@@ -677,7 +555,7 @@ const debris = [];
     mesh.castShadow = true;
     mesh.visible = false;
     scene.add(mesh);
-    const v = outward(1.0, 0.9).multiplyScalar(big ? range(14, 30) : range(15, 48));
+    const v = outward(1.0, 0.9).multiplyScalar(big ? range(22, 45) : range(25, 75));
     const p0 = center.clone();
     let landT = 99;
     const p = p0.clone(), vel = v.clone();
@@ -696,7 +574,7 @@ const debris = [];
           vel: new THREE.Vector3(range(-0.5, 0.5), range(0.5, 2), range(-0.5, 0.5)),
           birth: IMPACT_T + s,
           life: range(1.0, 1.8),
-          size: range(1.4, 2.6),
+          size: range(4, 8),
           drag: 1,
           buoy: 1,
           growth: 1.5,
@@ -709,7 +587,7 @@ const debris = [];
             vel: new THREE.Vector3(0, 1, 0),
             birth: IMPACT_T + s,
             life: range(0.2, 0.35),
-            size: range(0.9, 1.6),
+            size: range(3, 5),
             drag: 1,
             buoy: 2,
             growth: 3,
@@ -772,7 +650,7 @@ const sparkUniforms = { uTime: particleUniforms.uTime, uRes: { value: new THREE.
   geo.setAttribute('uv', base.attributes.uv);
   const start = new Float32Array(n * 3), vel = new Float32Array(n * 3), a = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
-    const v = outward(0.8, 1.2).multiplyScalar(range(15, 70));
+    const v = outward(0.8, 1.2).multiplyScalar(range(30, 110));
     start.set([center.x, center.y, center.z], i * 3);
     vel.set([v.x, v.y, v.z], i * 3);
     a.set([IMPACT_T + range(0, 0.2) ** 2, range(0.4, 1.4), range(0.8, 1.8) * PIXEL_RATIO, rand()], i * 4);
@@ -796,7 +674,7 @@ particleSystem(fire, 0, 3);
 
 // Light from the blast and the fires.
 const flash = new THREE.PointLight(0xff9a4a, 0, 0, 2);
-flash.position.copy(impact).addScaledVector(slopeN, 8);
+flash.position.copy(impact).addScaledVector(slopeN, 22);
 scene.add(flash);
 
 // ---------------------------------------------------------------- post-processing
@@ -832,7 +710,7 @@ composer.addPass(finish);
 // ---------------------------------------------------------------- posing
 const camTarget = new THREE.Vector3();
 const camSide = new THREE.Vector3().crossVectors(flightDir, up).normalize();
-const impactView = impact.clone().addScaledVector(slopeN, 16).add(new THREE.Vector3(0, 26, 0));
+const impactView = impact.clone().addScaledVector(slopeN, 30).add(new THREE.Vector3(0, 55, 0));
 const tmpV = new THREE.Vector3();
 
 function pose(t) {
@@ -846,25 +724,24 @@ function pose(t) {
     plane.lookAt(tmpV.copy(p).add(flightDir));
     const pull = smoothstep(IMPACT_T - 0.9, IMPACT_T, t);
     const turb = Math.sin(t * 3.1) * 0.6 + Math.sin(t * 7.7 + 1) * 0.25;
-    planeBody.rotation.set(-0.02 - pull * 0.22 + turb * 0.01, 0, 0.22 + turb * 0.05 - pull * 0.12);
-    planeBody.position.y = Math.sin(t * 2.3) * 0.25 + pull * 2.0;
-    spinner.rotation.z = t * 150;
-    propDisc.rotation.z = t * 37;
+    planeBody.rotation.set(-0.05 - pull * 0.14 + turb * 0.006, 0, 0.16 + turb * 0.03 - pull * 0.08);
+    planeBody.position.y = Math.sin(t * 1.6) * 0.4 + pull * 4.0;
+    airliner.update(t);
   }
 
   // Camera: chases from behind and to the side, eases off so the plane pulls away
   // toward the mountain, then holds on the impact with a shake.
   const lag = t < 1.2 ? t : 1.2 + 1.15 * (1 - Math.exp(-(t - 1.2) / 1.1));
   camera.position.copy(planePosition(lag))
-    .addScaledVector(flightDir, -24)
-    .addScaledVector(camSide, 11)
-    .add(tmpV.set(0, 2.2 + 3 * smooth(t / IMPACT_T), 0));
+    .addScaledVector(flightDir, -78)
+    .addScaledVector(camSide, 36)
+    .add(tmpV.set(0, -3 + 16 * smooth(t / IMPACT_T), 0));
   camera.position.y += Math.sin(t * 1.7) * 0.3;
   const look = 0.05 + 0.38 * smooth((t - 0.3) / (IMPACT_T - 0.3));
   camTarget.copy(planePosition(t)).lerp(impactView, look);
   if (te > 0) {
     camTarget.lerp(impactView, smooth(te / 0.9) * 0.75);
-    const amp = 0.9 * Math.exp(-2.4 * te);
+    const amp = 2.2 * Math.exp(-2.2 * te);
     camera.position.x += (Math.sin(te * 67) + Math.sin(te * 41 + 2) * 0.6) * amp;
     camera.position.y += (Math.sin(te * 53 + 1) + Math.sin(te * 29) * 0.5) * amp;
     camTarget.y += Math.sin(te * 59 + 4) * amp * 0.8;
@@ -876,12 +753,12 @@ function pose(t) {
   let glow = 0;
   if (te > 0) {
     const flick = 0.75 + 0.15 * Math.sin(te * 31) + 0.1 * Math.sin(te * 73 + 1);
-    glow = 3.0e4 * Math.exp(-7 * te) + 4.0e3 * smoothstep(0, 0.2, te) * Math.exp(-0.5 * te) * flick;
+    glow = 1.6e5 * Math.exp(-7 * te) + 2.2e4 * smoothstep(0, 0.2, te) * Math.exp(-0.5 * te) * flick;
   }
   flash.intensity = glow;
 
   particleUniforms.uTime.value = t;
-  particleUniforms.uGlow.value = glow / 3.0e3;
+  particleUniforms.uGlow.value = glow / 1.6e4;
   particleUniforms.uSunView.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
   finish.uniforms.uTime.value = t;
 

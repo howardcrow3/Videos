@@ -22,8 +22,8 @@ if you don't have them). To watch a scene live, serve the repo root
 
 ## Scenes
 
-- `plane-crash`: a small plane flies into a mountainside and explodes. 5 s, 1920×1080, 30 fps.
+- `plane-crash`: a twin-jet airliner (a 737-800 shape, real size, made-up livery) flies into a mountainside and explodes. 5 s, 1920×1080, 30 fps.
   Physical sky, procedural rock/snow/grass terrain with forests and distant ranges, a
-  clearcoat-painted plane, and a GPU particle explosion (fireball rolling into smoke, sparks,
+  detailed airliner (`airliner.js`: swept wings, winglets, CFM56-style engines, window rows, flashing nav lights), and a GPU particle explosion (fireball rolling into smoke, sparks,
   dust, smoking debris) with bloom, grain and motion blur. A full render takes about an hour
   on CPU (SwiftShader); much less with a GPU.

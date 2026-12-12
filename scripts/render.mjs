@@ -58,10 +58,19 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-page.on('pageerror', (e) => console.error('page error:', e.message));
+let pageError = null;
+page.on('pageerror', (e) => { pageError = e; console.error('page error:', e.message); });
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.error('console:', m.text()));
 await page.goto(`http://127.0.0.1:${port}/scenes/${sceneName}/index.html${query ? `?${query}` : ''}`);
-await page.waitForFunction(() => window.sceneReady === true, null, { timeout: 300000 });
+let watch;
+try {
+  await Promise.race([
+    page.waitForFunction(() => window.sceneReady === true, null, { timeout: 300000 }),
+    new Promise((_, reject) => { watch = setInterval(() => pageError && reject(pageError), 200); }),
+  ]);
+} finally {
+  clearInterval(watch);
+}
 const { duration, width, height } = await page.evaluate(() => window.sceneInfo);
 
 const total = Math.round(duration * fps);
