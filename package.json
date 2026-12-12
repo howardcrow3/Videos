@@ -8,5 +8,8 @@
   },
   "devDependencies": {
     "@types/three": "^0.187.0"
+  },
+  "scripts": {
+    "render": "node scripts/render.mjs"
   }
 }
